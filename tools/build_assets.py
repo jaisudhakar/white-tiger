@@ -38,13 +38,15 @@ key = np.clip((lum - .035) / .30, 0, 1) * np.clip(near * 4, 0, 1)
 alpha = np.maximum(core, key)
 rgb = img / np.clip(np.maximum(alpha, .25), .25, 1)[..., None]
 
-# --- grade: cooler, whiter coat; the nose and mouth keep their colour ---
+# --- grade: keep the natural warm coat, deepen the stripes, enrich the nose ---
 yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
 g = lambda x, y, sx, sy: np.exp(-((xx - x) / sx) ** 2 - ((yy - y) / sy) ** 2)
 pink = np.clip(1.6 * g(1024, 1200, 150, 100), 0, 1)[..., None]
 grey = (rgb @ np.array([.3, .59, .11], np.float32))[..., None]
-cool = (grey + (rgb - grey) * .34) * np.array([.985, 1., 1.03], np.float32)
-rgb = np.clip(rgb * pink + cool * (1 - pink), 0, 1)
+coat = (grey + (rgb - grey) * .70) * np.array([1.01, 1., .995], np.float32)
+nose = grey + (rgb - grey) * 1.35
+rgb = np.clip(nose * pink + coat * (1 - pink), 0, 1)
+rgb = rgb * (1 - .38 * (1 - np.clip(grey / .5, 0, 1)) ** 1.0)
 Image.fromarray((np.dstack([rgb, alpha]) * 255 + .5).astype(np.uint8), 'RGBA').save(f'{out}/tiger.webp', quality=90, method=6)
 
 # --- masks: r = eye opening, g = closeness to the silhouette ---

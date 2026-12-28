@@ -5,11 +5,11 @@
 import * as THREE from 'three';
 
 const LOOKS = {
-  ice:    { iris: '#3fa9f5', glow: '#1f9dff' },
-  amber:  { iris: '#f59a1d', glow: '#ff8a1c' },
-  violet: { iris: '#8f63ff', glow: '#7a4dff' },
+  ice:    { iris: '#4f9fd0', glow: '#1f9dff', fill: '#3f74c8' },
+  amber:  { iris: '#d98a1f', glow: '#ff7a14', fill: '#3f74c8' },
+  violet: { iris: '#8a70d8', glow: '#7a4dff', fill: '#c0486a' },
 };
-const MAX_YAW = 0.33, MAX_PITCH = 0.19;
+const MAX_YAW = 0.27, MAX_PITCH = 0.16;
 
 const tigerVert = /* glsl */`
 attribute float aHead;
@@ -37,14 +37,17 @@ precision highp float;
 uniform sampler2D uMap, uMask;
 uniform vec4 uEyeL, uEyeR;            // centre.xy, iris radius, unused (uv space)
 uniform vec2 uGaze, uTexel; uniform float uLid, uPupil;
-uniform vec3 uIris, uGlow, uLight;    // uLight: the glow's position in world space
+uniform vec3 uIris, uGlow, uLight, uFill;    // uLight: the glow's position in world space
 varying vec2 vUv; varying vec3 vN; varying vec3 vP;
 float hash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float lum(vec3 c){return dot(c,vec3(.3,.59,.11));}
 
-vec3 eyeball(vec2 uv, vec4 e){
+// Height of the brow over the eye: heavy, and lower towards the nose (in = 1 at the inner corner).
+float brow(vec2 q,float inner){return .36-.40*inner-.14*q.x*q.x;}
+
+vec3 eyeball(vec2 uv, vec4 e, float inner){
   vec2 q=(uv-e.xy)/e.z;                     // 1 = iris edge at rest
   vec2 g=uGaze*vec2(.42,.26);
   vec2 d=q-g; d/=1.-.10*dot(g,g);           // slight foreshortening off-axis
@@ -53,17 +56,17 @@ vec3 eyeball(vec2 uv, vec4 e){
   vec2 dir=d/max(r,1e-4);
   float fib=noise(dir*13.+r*1.3)*.6+noise(dir*31.+r*2.)*.4;
   float fine=noise(dir*64.+r*3.);
-  vec3 c=uIris*(.10+.42*smoothstep(1.,.40,r))*(.35+1.1*fib)*(.7+.6*fine);
-  c+=(uIris*.35+vec3(.05))*smoothstep(.66,.34,r)*(.3+fib);
+  vec3 c=uIris*(.05+.30*smoothstep(1.,.40,r))*(.25+1.25*fib)*(.55+.9*fine);
+  c+=(uIris*.16+vec3(.035,.03,.02))*smoothstep(.66,.34,r)*(.3+fib);
   c*=.75+.95*smoothstep(.45,-.8,d.y);          // light pools in the lower iris
-  c*=mix(1.,.06,smoothstep(.70,1.0,r));     // limbal ring
+  c*=mix(1.,.03,smoothstep(.62,.98,r));     // limbal ring
   vec3 white=mix(vec3(.12,.10,.10),vec3(.02,.016,.018),smoothstep(.95,1.7,length(q)));
   c=mix(c,white,smoothstep(.97,1.07,r));
   c*=smoothstep(uPupil-.035,uPupil+.035,r); // pupil
-  c*=1.-.88*smoothstep(-.15,.85,q.y);       // shade from the upper lid
-  vec2 h=q-vec2(-.26,.34)-g*.25;            // catchlights sit on the cornea
-  c+=vec3(.95,.98,1.)*smoothstep(.17,.09,length(h*vec2(1.,1.25)));
-  c+=mix(vec3(1.),uGlow,.6)*.35*smoothstep(.10,.03,length(q-vec2(.34,-.30)-g*.25));
+  c*=1.-.93*smoothstep(-.55,.05,q.y-brow(q,inner));       // shade from the upper lid
+  vec2 h=q-vec2(-.20,.12)-g*.25;            // catchlights sit on the cornea
+  c+=vec3(.95,.98,1.)*smoothstep(.13,.06,length(h*vec2(1.,1.35)))*.8;
+  c+=mix(vec3(1.),uGlow,.6)*.18*smoothstep(.10,.03,length(q-vec2(.34,-.30)-g*.25));
   return c;
 }
 
@@ -75,13 +78,14 @@ void main(){
   float open=mask.r;
   if(tex.a<.02) discard;
   if(open>.003){
-    vec3 ball=eyeball(vUv,e);
-    // The upper lid comes down as a slightly bowed line, carrying brow fur with it.
     vec2 q=(vUv-e.xy)/e.z;
-    float edge=mix(1.5,-1.25,uLid)-.18*q.x*q.x;
-    float shut=smoothstep(edge-.05,edge+.05,q.y)*step(.01,uLid);
+    float inner=clamp(left?q.x:-q.x,-1.3,1.3);
+    vec3 ball=eyeball(vUv,e,inner);
+    // The upper lid comes down as a slightly bowed line, carrying brow fur with it.
+    float edge=mix(brow(q,inner),-1.25-.18*q.x*q.x,uLid);
+    float shut=smoothstep(edge-.06,edge+.06,q.y);
     vec3 fur=texture2D(uMap,vec2(vUv.x,e.y+e.z*(1.5+(q.y-edge)*.42))).rgb;
-    vec3 lid=mix(vec3(.05,.043,.043),fur*.42,.18+.6*smoothstep(edge+.1,edge+1.6,q.y));
+    vec3 lid=mix(vec3(.05,.043,.043),fur*.55,.10+.75*smoothstep(edge+.12,edge+1.1,q.y));
     lid*=.12+.88*smoothstep(edge,edge+.28,q.y);   // lash line
     col=mix(col,mix(ball,lid,shut),open);
   }
@@ -93,7 +97,9 @@ void main(){
   vec3 V=normalize(cameraPosition-vP);
   // Neutral studio key, high and frontal.
   float key=max(dot(F,normalize(vec3(-.25,.55,1.))),0.);
-  vec3 lit=col*(.12+.90*pow(key,1.7));
+  vec3 lit=col*(.13+1.0*pow(key,1.9));
+  float lowlight=smoothstep(.10,.34,vUv.y);  // the light stays on the face
+  lit*=.10+.90*lowlight;
   // Coloured light spilling round from the glow behind the head.
   vec3 L=uLight-vP; float dist=length(L); L/=dist;
   float rim=pow(1.-max(dot(N,V),0.),1.6);
@@ -102,7 +108,10 @@ void main(){
   float strand=.10+1.35*l0;
   rim*=smoothstep(.24,.46,vUv.y);           // the ruff shades the neck
   lit+=uGlow*side*(rim*2.6+mask.g*1.5+.06)*fall*strand*(1.-open);
-  lit=mix(lit,col*1.12,open);               // eyes stay luminous
+  // A second, dimmer colour from the other side, so both edges are drawn.
+  vec3 K=normalize(vec3(uLight.x>0.?-1.:1.,.1,-.25));
+  lit+=uFill*smoothstep(-.1,.8,dot(F,K))*(rim*1.5+mask.g*.9)*strand*(1.-open)*smoothstep(.0,.35,abs(uLight.x));
+  lit=mix(lit,col*1.05,open);               // eyes stay luminous
   lit=max(lit,0.);
   float a=tex.a*smoothstep(.015,.20,vUv.y);
   lit*=smoothstep(.0,.36,vUv.y);
@@ -156,8 +165,8 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 30);
   const look = LOOKS[eyes] ?? LOOKS.ice;
-  const glow = { value: linear(look.glow) }, iris = { value: linear(look.iris) };
-  const glowTo = glow.value.clone(), irisTo = iris.value.clone();
+  const glow = { value: linear(look.glow) }, iris = { value: linear(look.iris) }, fill = { value: linear(look.fill) };
+  const glowTo = glow.value.clone(), irisTo = iris.value.clone(), fillTo = fill.value.clone();
   const light = { value: new THREE.Vector3(0.7, 0.2, -0.35) };
 
   const back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -176,7 +185,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
       uEyeL: { value: new THREE.Vector4(...meta.eyes[0]) }, uEyeR: { value: new THREE.Vector4(...meta.eyes[1]) },
       uPivot: { value: new THREE.Vector3(...meta.pivot) }, uTurn: { value: new THREE.Vector3() },
       uGaze: { value: new THREE.Vector2() }, uLid: { value: 0 }, uPupil: { value: 0.34 }, uBreath: { value: 0 },
-      uGlow: glow, uIris: iris, uLight: light,
+      uGlow: glow, uIris: iris, uLight: light, uFill: fill,
     },
   });
   const mesh = new THREE.Mesh(reliefGeometry(meta), tigerMat);
@@ -265,7 +274,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     light.value.set(orb.x * 1.15, orb.y, -0.3);
     back.material.uniforms.uOrb.value.set((orb.x * at.zoom + off.x) / half.h, (orb.y * at.zoom + off.y) / half.h);
     back.material.uniforms.uZoom.value = at.zoom;
-    glow.value.lerp(glowTo, 1 - Math.exp(-5 * dt)); iris.value.lerp(irisTo, 1 - Math.exp(-5 * dt));
+    glow.value.lerp(glowTo, 1 - Math.exp(-5 * dt)); iris.value.lerp(irisTo, 1 - Math.exp(-5 * dt)); fill.value.lerp(fillTo, 1 - Math.exp(-5 * dt));
     if (!calm) snow.material.uniforms.uTime.value += dt;
   }
 
@@ -281,7 +290,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   renderer.setAnimationLoop(draw);
 
   return {
-    setEyes(name) { const l = LOOKS[name]; if (l) { glowTo.set(l.glow); irisTo.set(l.iris); } },
+    setEyes(name) { const l = LOOKS[name]; if (l) { glowTo.set(l.glow); irisTo.set(l.iris); fillTo.set(l.fill); } },
     setFrame(f) { want = { ...REST, ...f }; },
     pause(on) { if (on === paused) return; paused = on; last = performance.now(); renderer.setAnimationLoop(on ? null : draw); },
     blink() { if (blinkT < 0) blinkT = 0; },
