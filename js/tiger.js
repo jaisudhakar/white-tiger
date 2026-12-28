@@ -9,6 +9,9 @@ const LOOKS = {
   amber:  { iris: '#d98a1f', glow: '#ff7a14', fill: '#3f74c8' },
   violet: { iris: '#8a70d8', glow: '#7a4dff', fill: '#c0486a' },
 };
+// Quality steps: canvas pixels per CSS pixel, and the share of fur strands. The tiger steps down by itself when frames run late.
+const STRANDS = 20000;
+const LEVELS = [{ ratio: 1.5, fur: 1 }, { ratio: 1.1, fur: 0.7 }, { ratio: 0.85, fur: 0.45 }, { ratio: 0.65, fur: 0.25 }, { ratio: 0.45, fur: 0.12 }];
 const MAX_YAW = 0.52, MAX_PITCH = 0.24;
 
 const turnGLSL = /* glsl */`
@@ -54,41 +57,32 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
 
-// One tapered, bent ribbon per hair, coloured by the photo at its root.
+// One tapered, bent ribbon per hair. Its colour is baked from the photo at load and it is lit per vertex, to stay cheap.
 const furVert = /* glsl */`
-attribute vec3 iPos, iDir, iNormal; attribute vec4 iSide; attribute vec4 iMix;  // portrait weight (-1: whisker), length, head, seed
-uniform sampler2D uMap, uSide; uniform float uWidth;
-varying vec3 vCol, vN, vP; varying float vT, vRest; varying vec2 vOpen;
+attribute vec3 iPos, iDir, iNormal, iCol; attribute vec2 iOpen; attribute vec4 iMix;  // portrait weight (-1: whisker), length, head, seed
+uniform float uWidth;
+varying vec4 vCol;
 ${turnGLSL}
+${lightGLSL}
 void main(){
   float t=position.y, len=iMix.y; bool whisker=iMix.x<0.;
   mat3 R=turn(uTurn*iMix.z);
   vec3 bend=whisker?vec3(0.,-.32,-.25):vec3(0.,-.30,0.);
   vec3 p=iPos+iDir*len*t+bend*len*t*t, tan=normalize(iDir+2.*bend*t);
-  p=pose(p,R,iMix.z); tan=R*tan; vN=R*iNormal;
+  p=pose(p,R,iMix.z); tan=R*tan; vec3 N=R*iNormal;
   vec3 V=normalize(cameraPosition-p);
-  float facing=dot(vN,V);
+  float facing=dot(N,V);
   // Seen square on, the photo already shows every hair; strands matter towards the outline.
   float show=whisker?1.:mix(1.,.0,smoothstep(.30,.72,facing));
   vec3 across=normalize(cross(tan,V));
   p+=across*position.x*uWidth*(whisker?.8:.7+.6*iMix.w)*(1.-t*.92)*show;
-  if(whisker) vCol=vec3(.62,.60,.57);
-  else{
-    vec3 c=mix(texture2DLodEXT(uSide,iSide.xy,2.).rgb,texture2DLodEXT(uMap,iPos.xy*.5+.5,2.5).rgb,iMix.x);
-    vCol=c*(.72+.5*iMix.w)*(.62+.55*t);
-  }
-  vP=p; vT=t; vOpen=iSide.zw; vRest=iPos.y*.5+.5;
+  vec3 c=whisker?vec3(.62,.60,.57):iCol*(.72+.5*iMix.w)*(.62+.55*t);
+  float rest=iPos.y*.5+.5;
+  vec3 lit=shade(c,N,N,V,p,dot(c,vec3(.3,.59,.11)),rest,iOpen);
+  vCol=vec4(pow(max(lit,0.),vec3(1./2.2)),(1.-.75*t)*smoothstep(.015,.20,rest));
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-}`.replaceAll('texture2DLodEXT', 'textureLod');
-const furFrag = /* glsl */`
-precision highp float;
-varying vec3 vCol, vN, vP; varying float vT, vRest; varying vec2 vOpen;
-${lightGLSL}
-void main(){
-  vec3 N=normalize(vN), V=normalize(cameraPosition-vP);
-  vec3 lit=shade(vCol,N,N,V,vP,dot(vCol,vec3(.3,.59,.11)),vRest,vOpen);
-  gl_FragColor=vec4(pow(max(lit,0.),vec3(1./2.2)),(1.-.75*vT)*smoothstep(.015,.20,vRest));
 }`;
+const furFrag = 'precision mediump float; varying vec4 vCol; void main(){ gl_FragColor=vCol; }';
 
 const tigerFrag = /* glsl */`
 precision highp float;
@@ -132,7 +126,11 @@ vec3 eyeball(vec2 uv, vec4 e, float inner){
 void main(){
   // The two photos meet along a ragged, fur-like line rather than a crossfade.
   vec3 ca=texture2D(uMap,vUv).rgb, cb=texture2D(uSide,vSide).rgb;
-  float k=smoothstep(.30,.70,vFront+(noise(vUv*vec2(90.,60.))-.5)*.45*step(.02,vFront)*step(vFront,.98));
+  float k=vFront;
+#ifndef LITE
+  k+=(noise(vUv*vec2(90.,60.))-.5)*.45*step(.02,vFront)*step(vFront,.98);
+#endif
+  k=smoothstep(.30,.70,k);
   vec3 col=mix(cb,ca,k); float l0=lum(col);
   bool left=vUv.x<.5; vec4 e=left?uEyeL:uEyeR;
   float open=texture2D(uMask,vUv).r*step(0.,vP.z)*smoothstep(.5,.9,vFront);
@@ -149,9 +147,11 @@ void main(){
     col=mix(col,mix(ball,lid,shut),open);
   }
   // Fine relief from the fur itself on top of the sculpted normal.
+  vec3 N=normalize(vN), V=normalize(cameraPosition-vP), F=N;
+#ifndef LITE
   vec2 da=vec2(lum(texture2D(uMap,vUv+vec2(uTexel.x,0.)).rgb),lum(texture2D(uMap,vUv+vec2(0.,uTexel.y)).rgb))-lum(ca);
-  vec3 N=normalize(vN), V=normalize(cameraPosition-vP);
-  vec3 F=normalize(N-vec3(da*1.6*k*(1.-open),0.));
+  F=normalize(N-vec3(da*1.6*k*(1.-open),0.));
+#endif
   vec3 lit=mix(shade(col,F,N,V,vP,l0,vUv.y,vOpen),col*1.05,open);   // eyes stay luminous
   gl_FragColor=vec4(pow(max(lit,0.),vec3(1./2.2)),smoothstep(.015,.20,vUv.y));
 }`;
@@ -189,7 +189,12 @@ void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(mix(uGlow,vec3
 const linear = hex => new THREE.Color(hex);   // three stores colours in linear space
 
 export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', frame = {} } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  // Browsers without a usable graphics card draw on the processor: start those at the lightest settings.
+  const probe = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+  const fast = !!probe; probe?.getExtension('WEBGL_lose_context')?.loseContext();
+  const small = matchMedia('(max-width: 800px)').matches;
+  let level = fast ? (small ? 1 : 0) : LEVELS.length - 1;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: fast, powerPreference: 'high-performance' });
   const loader = new THREE.TextureLoader();
   const [map, side, mask, meta] = await Promise.all([
     loader.loadAsync(assets + 'tiger.webp'),
@@ -197,7 +202,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     loader.loadAsync(assets + 'tiger-mask.png'),
     fetch(assets + 'tiger.json').then(ok).then(r => r.json()),
   ]);
-  for (const m of [map, side]) { m.colorSpace = THREE.SRGBColorSpace; m.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); }
+  for (const m of [map, side]) { m.colorSpace = THREE.SRGBColorSpace; m.anisotropy = fast ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1; }
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const scene = new THREE.Scene();
@@ -220,7 +225,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     uBreath: { value: 0 }, uGlow: glow, uLight: light, uFill: fill,
   };
   const tigerMat = new THREE.ShaderMaterial({
-    vertexShader: tigerVert, fragmentShader: tigerFrag, transparent: true,
+    vertexShader: tigerVert, fragmentShader: tigerFrag, transparent: true, defines: level === LEVELS.length - 1 ? { LITE: 1 } : {},
     uniforms: {
       ...shared, uMask: { value: mask },
       uTexel: { value: new THREE.Vector2(1.5 / map.image.width, 1.5 / map.image.height) },
@@ -233,14 +238,16 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     vertexShader: furVert, fragmentShader: furFrag, transparent: true, side: THREE.DoubleSide,
     uniforms: { ...shared, uWidth: { value: 0.0024 } },
   });
-  const small = matchMedia('(max-width: 800px)').matches;
   const mesh = new THREE.Mesh(skin, tigerMat);
-  const fur = new THREE.Mesh(furGeometry(skin, small ? 26000 : 60000), furMat);
+  const fur = new THREE.Mesh(furGeometry(skin, fast ? STRANDS : STRANDS / 4, pixels(map.image), pixels(side.image)), furMat);
   const whiskers = new THREE.Mesh(whiskerGeometry(skin), furMat);
   [mesh, fur, whiskers].forEach((o, i) => { o.frustumCulled = false; o.renderOrder = i; scene.add(o); });
 
   const snow = makeSnow(glow, light);
   scene.add(snow);
+
+  const born = performance.now();
+  const moving = () => Math.abs(want.x - at.x) + Math.abs(want.y - at.y) + Math.abs(want.zoom - at.zoom) > 0.01;
 
   // --- input: a target in head space, -1..1 on both axes ---
   const target = new THREE.Vector2(), gaze = new THREE.Vector2(), head = new THREE.Vector2(), vel = new THREE.Vector2();
@@ -263,7 +270,10 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
 
   function resize() {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const { ratio, fur: share } = LEVELS[level];
+    renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+    fur.geometry.instanceCount = Math.min(fur.geometry.attributes.iPos.count, Math.round(STRANDS * share));
+    furMat.uniforms.uWidth.value = 0.0030 / Math.sqrt(Math.max(share, 0.3));   // fewer hairs, slightly thicker
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     // Frame the head: fill the height on wide screens, the width on phones.
@@ -325,9 +335,23 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     if (!calm) snow.material.uniforms.uTime.value += dt;
   }
 
-  let last = performance.now(), paused = false;
+  let last = performance.now(), paused = false, tick = 0, slow = 0, seen = 0;
+  // Compare the time between screen refreshes with what smooth motion needs, and step down if it stays late.
+  const watch = now => {
+    const gap = now - tick; tick = now;
+    if (gap > 1500 || level === LEVELS.length - 1) return;      // a hidden tab or a pause, not slowness
+    seen++; slow += gap;
+    if (seen < 10 || (slow < 500 && seen < 40)) return;
+    const mean = slow / seen; seen = slow = 0;
+    if (mean > 22) { level = Math.min(LEVELS.length - 1, level + (mean > 60 ? 3 : mean > 34 ? 2 : 1)); resize();
+      if (level === LEVELS.length - 1) { tigerMat.defines.LITE = 1; tigerMat.needsUpdate = true; } }
+  };
   const draw = () => {
-    const now = performance.now(); let dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const now = performance.now(); watch(now);
+    const quiet = now - lastInput > 4000 && blinkT < 0;
+    if (now - last < (quiet ? 30 : 14)) return;                // 30 a second when nobody is moving, never above ~60
+    if (level === LEVELS.length - 1 && now - lastInput > 2500 && now - born > 4000 && !moving()) return;   // slow machine: hold still
+    let dt = Math.min(0.1, (now - last) / 1000); last = now;
     for (; dt > 0; dt -= 1 / 60) step(Math.min(dt, 1 / 60), now);
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
     camera.zoom = at.zoom;
@@ -339,7 +363,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   return {
     setEyes(name) { const l = LOOKS[name]; if (l) { glowTo.set(l.glow); irisTo.set(l.iris); fillTo.set(l.fill); } },
     setFrame(f) { want = { ...REST, ...f }; },
-    pause(on) { if (on === paused) return; paused = on; last = performance.now(); renderer.setAnimationLoop(on ? null : draw); },
+    pause(on) { if (on === paused) return; paused = on; last = tick = performance.now(); seen = slow = 0; renderer.setAnimationLoop(on ? null : draw); },
     blink() { if (blinkT < 0) blinkT = 0; },
     dispose() {
       renderer.setAnimationLoop(null); ro.disconnect();
@@ -373,6 +397,14 @@ function headGeometry({ mesh, vertices: n, triangles, min, max, furScale }) {
   return g;
 }
 
+// A small copy of a photo in linear light, for picking hair colours.
+function pixels(image) {
+  const n = 192, c = document.createElement('canvas'); c.width = c.height = n;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(image, 0, 0, n, n);
+  const d = x.getImageData(0, 0, n, n).data;
+  return (u, v, o) => (d[(Math.min(n - 1, Math.max(0, Math.floor((1 - v) * n))) * n + Math.min(n - 1, Math.max(0, Math.floor(u * n)))) * 4 + o] / 255) ** 2.2;
+}
+
 function random(seed) { return () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; }; }
 
 function ribbons(count, segments) {
@@ -381,11 +413,12 @@ function ribbons(count, segments) {
   v.push(0, 1, 0); ix.push(segments * 2 - 2, segments * 2 - 1, segments * 2);
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.instanceCount = count;
   const add = (name, size) => { const a = new Float32Array(count * size); g.setAttribute(name, new THREE.InstancedBufferAttribute(a, size)); return a; };
-  return { g, pos: add('iPos', 3), dir: add('iDir', 3), nor: add('iNormal', 3), side: add('iSide', 4), mix: add('iMix', 4) };
+  return { g, pos: add('iPos', 3), dir: add('iDir', 3), nor: add('iNormal', 3), open: add('iOpen', 2), col: add('iCol', 3), mix: add('iMix', 4) };
 }
 
 // Scatter hairs over the head, denser where the coat is long, combed back from the nose.
-function furGeometry(skin, count) {
+// Only where they can ever show: not on parts that always face the viewer or always face away.
+function furGeometry(skin, count, front, flank) {
   const P = skin.attributes.position.array, N = skin.attributes.normal.array, S = skin.attributes.aSide.array, M = skin.attributes.aMix.data.array, I = skin.index.array;
   const tris = I.length / 3, sum = new Float32Array(tris), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   let total = 0;
@@ -393,9 +426,9 @@ function furGeometry(skin, count) {
     const [i, j, k] = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]];
     a.fromArray(P, i * 3); b.fromArray(P, j * 3).sub(a); c.fromArray(P, k * 3).sub(a);
     const f = M[i * 5 + 1];
-    total += f < 0.004 || a.z < -0.7 || a.y < -0.85 ? 0 : b.cross(c).length() * (0.05 + f); sum[t] = total;
+    total += f < 0.004 || a.z < -0.7 || a.y < -0.85 || N[i * 3 + 2] > 0.9 || N[i * 3 + 2] < -0.5 ? 0 : b.cross(c).length() * (0.05 + f); sum[t] = total;
   }
-  const r = random(7), out = ribbons(count, 3), n = new THREE.Vector3(), p = new THREE.Vector3(), d = new THREE.Vector3();
+  const r = random(7), out = ribbons(count, 2), n = new THREE.Vector3(), p = new THREE.Vector3(), d = new THREE.Vector3();
   for (let h = 0; h < count; h++) {
     const goal = r() * total; let lo = 0, hi = tris - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; if (sum[m] < goal) lo = m + 1; else hi = m; }
@@ -408,7 +441,9 @@ function furGeometry(skin, count) {
     d.addScaledVector(n, -d.dot(n)).normalize().addScaledVector(n, 0.30 + 0.35 * r());
     d.x += (r() - 0.5) * 0.5; d.y += (r() - 0.5) * 0.5; d.z += (r() - 0.5) * 0.5; d.normalize();
     out.pos.set([p.x - n.x * 0.004, p.y - n.y * 0.004, p.z - n.z * 0.004], h * 3); d.toArray(out.dir, h * 3); n.toArray(out.nor, h * 3);
-    out.side.set([mixAt(S, 2, 0), mixAt(S, 2, 1), mixAt(M, 5, 3), mixAt(M, 5, 4)], h * 4);
+    out.open.set([mixAt(M, 5, 3), mixAt(M, 5, 4)], h * 2);
+    const k = mixAt(M, 5, 0), u1 = p.x * 0.5 + 0.5, v1 = p.y * 0.5 + 0.5, u2 = mixAt(S, 2, 0), v2 = mixAt(S, 2, 1);
+    for (let o = 0; o < 3; o++) out.col[h * 3 + o] = front(u1, v1, o) * k + flank(u2, v2, o) * (1 - k);
     out.mix.set([mixAt(M, 5, 0), mixAt(M, 5, 1) * (0.55 + 0.75 * r()), mixAt(M, 5, 2), r()], h * 4);
   }
   return out.g;
@@ -423,7 +458,7 @@ function whiskerGeometry(skin) {
     for (let i = 0; i < P.length; i += 3) { if (P[i + 2] < 0.4) continue; const q = (P[i] - x) ** 2 + (P[i + 1] - y) ** 2; if (q < far) { far = q; best = i; } }
     const d = new THREE.Vector3(s * (0.95 + col * 0.05), 0.20 - row * 0.20 + (r() - 0.5) * 0.12, 0.32 - col * 0.12).normalize();
     out.pos.set([P[best], P[best + 1], P[best + 2]], h * 3); d.toArray(out.dir, h * 3); out.nor.set([N[best], N[best + 1], N[best + 2]], h * 3);
-    out.side.set([0, 0, 1, 1], h * 4);
+    out.open.set([1, 1], h * 2);
     out.mix.set([-1, 0.34 + 0.05 * col + r() * 0.14, 1, r()], h * 4);
   }
   return out.g;

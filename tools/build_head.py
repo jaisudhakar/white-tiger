@@ -105,6 +105,7 @@ for ex, ey, er in EYES:
 # The head turns, the shoulders stay.
 stay = smooth(.35, -.55, z) * smooth(.75, .1, y) + smooth(-.55, -.95, y); head = 1 - np.clip(stay, 0, 1)
 
+T = T[np.argsort(-np.round(P[T][:, :, 2].mean(1) * 10), kind='stable')]   # nearest first, so hidden skin is never shaded
 lo, hi = P.min(0), P.max(0)
 q = lambda v, k: np.clip(v * k + .5, 0, k)
 data = b''.join([q((P - lo) / (hi - lo), 65535).astype('<u2').tobytes(), q(suv, 65535).astype('<u2').tobytes(),

@@ -32,8 +32,9 @@ Turn limits (`MAX_YAW`, `MAX_PITCH`) and colours (`LOOKS`) are at the top of `js
 
 The head is a real 3D mesh (52,000 triangles) painted by two AI-generated photos of the same tiger, front and side.
 `tools/build_head.py` fits the mesh to the front photo, bends the side photo to match, and stores per point which photo
-to use, how long the fur is and how much light can reach it. In the browser, `js/tiger.js` grows 60,000 hair strands
-(26,000 on small screens) and the whiskers from that, and draws the eyes live in the shader. The head turns about 30
+to use, how long the fur is and how much light can reach it. In the browser, `js/tiger.js` grows up to 20,000 hair strands
+and the whiskers from that, and draws the eyes live in the shader. If frames run late it lowers its own resolution and
+strand count (`LEVELS`). The head turns about 30
 degrees each way; it has no back.
 
 To rebuild `assets/` from `source/`: `python3 tools/build_assets.py source/portrait.png assets`, then
