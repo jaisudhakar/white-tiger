@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Turn the source portrait into the runtime assets: cut-out, masks, sculpted relief.
+"""Turn the source portrait into the runtime assets: cut-out and eye mask. Then run build_head.py.
 
     pip install numpy scipy opencv-python-headless pillow
     python3 tools/build_assets.py source.png assets/
 
 All landmarks are in source pixels (2048 x 2048), hand-placed for this portrait.
 """
-import base64, json, sys
+import sys
 import cv2
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 
 src, out = sys.argv[1], sys.argv[2].rstrip('/')
-S, GRID, HEIGHT = 2048, 257, 1.15
-EYES = [(779, 773, 50), (1266, 773, 50)]
+S = 2048
 LIDS = [
     [(722, 755), (742, 741), (765, 737), (785, 738), (805, 745), (820, 760), (830, 776), (839, 790), (839, 805),
      (830, 816), (810, 822), (785, 825), (765, 822), (747, 814), (735, 800), (726, 782), (722, 767)],
@@ -58,33 +57,3 @@ eye = np.clip((eye - .5) * 2.6 + .5, 0, 1)
 edge = np.exp(-inside / 75) * solid + (~solid)
 m = (np.dstack([eye, edge, np.zeros_like(eye)]) * 255 + .5).astype(np.uint8)
 Image.fromarray(m).resize((1024, 1024), Image.LANCZOS).save(f'{out}/tiger-mask.png', optimize=True)
-
-# --- relief, in mesh units (the portrait is 2 units wide) ---
-def dome(x, y, rx, ry, p=.5):
-    return np.clip(1 - ((xx - x) / rx) ** 2 - ((yy - y) / ry) ** 2, 0, 1) ** p
-z = .50 * dome(1024, 900, 800, 800, .62)                       # skull and ruff
-z += .10 * dome(1024, 800, 520, 560, .8)                       # face plane
-t = np.clip((yy - 640) / 560, 0, 1)
-z += (.04 + .15 * t) * np.exp(-((xx - 1024) / (120 + 25 * t)) ** 2) * np.clip((yy - 480) / 260, 0, 1) * np.clip((1420 - yy) / 260, 0, 1)
-for s in (-1, 1):
-    z += .115 * g(1024 + s * 115, 1265, 175, 140)               # whisker pads
-    z -= .055 * g(1024 + s * 245, 785, 105, 80)                # eye sockets
-    z += .045 * g(1024 + s * 235, 660, 130, 60)                # brows
-    z += .035 * g(1024 + s * 390, 980, 150, 180)               # cheekbones
-    ear = g(1024 + s * 522, 365, 165, 175)
-    z = z * (1 - .75 * ear) + .17 * ear - .07 * g(1024 + s * 505, 390, 80, 110)
-z += .06 * g(1024, 1160, 130, 100)                              # nose
-z += .13 * g(1024, 1480, 210, 120)                             # chin
-neck = .20 + .18 * np.clip(1 - ((xx - 1024) / 760) ** 2, 0, 1)
-chin_y = 1610 - 330 * np.clip(np.abs(xx - 1024) / 800, 0, 1) ** 1.6
-nk = np.clip((yy - chin_y + 90) / 260, 0, 1); nk = nk * nk * (3 - 2 * nk)
-z = z * (1 - nk) + neck * nk
-z = cv2.GaussianBlur(z.astype(np.float32), (0, 0), 14)
-small = np.clip(cv2.resize(z, (GRID, GRID), interpolation=cv2.INTER_AREA) / HEIGHT, 0, 1)
-side = np.clip((np.abs(xx - 1024) - 200) / 600, 0, 1)
-head = 1 - np.clip((yy - 1560 + 300 * side) / (430 + 120 * side), 0, 1)
-head = cv2.resize((head * head * (3 - 2 * head)).astype(np.float32), (GRID, GRID), interpolation=cv2.INTER_AREA)
-relief = (small * 65535).astype('<u2').tobytes() + (head * 255).astype(np.uint8).tobytes()
-json.dump({'grid': GRID, 'height': HEIGHT, 'pivot': [0, -.12, .05], 'focus': [0, .24],
-           'eyes': [[x / S, 1 - y / S, r / S, 0] for x, y, r in EYES],
-           'relief': base64.b64encode(relief).decode()}, open(f'{out}/tiger.json', 'w'))

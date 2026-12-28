@@ -30,8 +30,13 @@ Turn limits (`MAX_YAW`, `MAX_PITCH`) and colours (`LOOKS`) are at the top of `js
 
 ## How it works
 
-One AI-generated portrait is cut out and laid over a sculpted relief mesh, so turning the head gives real parallax
-and lighting. The eyes are drawn live in the shader. It is a relief, not a full 3D body: it is built for turns of about
-15 degrees and has no back of the head. `tools/build_assets.py` rebuilds `assets/` from `source/portrait.png`.
+The head is a real 3D mesh (52,000 triangles) painted by two AI-generated photos of the same tiger, front and side.
+`tools/build_head.py` fits the mesh to the front photo, bends the side photo to match, and stores per point which photo
+to use, how long the fur is and how much light can reach it. In the browser, `js/tiger.js` grows 60,000 hair strands
+(26,000 on small screens) and the whiskers from that, and draws the eyes live in the shader. The head turns about 30
+degrees each way; it has no back.
+
+To rebuild `assets/` from `source/`: `python3 tools/build_assets.py source/portrait.png assets`, then
+`python3 tools/build_head.py source assets`.
 
 three.js r180 (MIT) is vendored in `vendor/`. Barlow and Barlow Condensed (OFL) are in `assets/fonts/`.
