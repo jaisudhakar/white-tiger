@@ -1,6 +1,7 @@
 // Cursor-following white tiger: a portrait on a sculpted relief mesh, with live eyes.
 //   const tiger = await createTiger(canvas, { assets: 'assets/' });
 //   tiger.setEyes('ice' | 'amber' | 'violet');  tiger.blink();  tiger.dispose();
+//   tiger.setFrame({ x, y, zoom, focus });  puts the head's `focus` point at x, y (-1..1 of the canvas)
 import * as THREE from 'three';
 
 const LOOKS = {
@@ -110,11 +111,11 @@ void main(){
 
 const backFrag = /* glsl */`
 precision highp float;
-uniform vec2 uRes, uOrb; uniform vec3 uGlow; varying vec2 vUv;
+uniform vec2 uRes, uOrb; uniform float uZoom; uniform vec3 uGlow; varying vec2 vUv;
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 void main(){
   vec2 p=(vUv-.5)*vec2(uRes.x/uRes.y,1.)*2.;
-  float d=length(p-uOrb);
+  float d=length(p-uOrb)/uZoom;
   vec3 c=vec3(.0012,.0022,.0038);
   c+=uGlow*(.60*exp(-d*d*9.)+.11*exp(-d*d*2.6)+.012*exp(-d*.9));
   c+=mix(uGlow,vec3(1.),.3)*.22*exp(-d*d*28.);
@@ -140,7 +141,7 @@ void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(mix(uGlow,vec3
 
 const linear = hex => new THREE.Color(hex);   // three stores colours in linear space
 
-export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice' } = {}) {
+export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', frame = {} } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   const loader = new THREE.TextureLoader();
   const [map, mask, meta] = await Promise.all([
@@ -162,7 +163,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice' } =
   const back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, fragmentShader: backFrag,
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,1.,1.);}',
-    uniforms: { uRes: { value: new THREE.Vector2(1, 1) }, uOrb: { value: new THREE.Vector2() }, uGlow: glow },
+    uniforms: { uRes: { value: new THREE.Vector2(1, 1) }, uOrb: { value: new THREE.Vector2() }, uZoom: { value: 1 }, uGlow: glow },
   }));
   back.frustumCulled = false; back.renderOrder = -2;
   scene.add(back);
@@ -187,13 +188,16 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice' } =
 
   // --- input: a target in head space, -1..1 on both axes ---
   const target = new THREE.Vector2(), gaze = new THREE.Vector2(), head = new THREE.Vector2(), vel = new THREE.Vector2();
+  const pointer = new THREE.Vector2();       // -1..1 across the canvas
+  const REST = { x: 0, y: 0, zoom: 1, focus: [0, 0] };
+  let want = { ...REST, ...frame };
+  const at = { x: want.x, y: want.y, zoom: want.zoom, fx: want.focus[0], fy: want.focus[1] };
+  const off = new THREE.Vector2();
   const orb = new THREE.Vector2(0.55, 0.1);
   let lastInput = -Infinity, half = { w: 1, h: 1 }, blinkAt = 2.5, blinkT = -1, breathT = 0;
   const onMove = e => {
     const r = canvas.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width * 2 - 1) * half.w, y = (1 - (e.clientY - r.top) / r.height * 2) * half.h;
-    const fy = meta.focus[1];
-    target.set(THREE.MathUtils.clamp(x / Math.min(1.1, half.w * 0.9), -1, 1), THREE.MathUtils.clamp((y - fy) / 0.95, -1, 1));
+    pointer.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2);
     lastInput = performance.now();
   };
   const onLeave = () => { lastInput = -Infinity; };
@@ -218,6 +222,15 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice' } =
 
   function step(dt, now) {
     const t = now / 1000, calm = reduced.matches;
+
+    // Glide to the requested framing by shifting the lens, so the head is never seen from an odd angle.
+    const ease = calm ? 1 : 1 - Math.exp(-3.4 * dt);
+    at.x += (want.x - at.x) * ease; at.y += (want.y - at.y) * ease; at.zoom += (want.zoom - at.zoom) * ease;
+    at.fx += (want.focus[0] - at.fx) * ease; at.fy += (want.focus[1] - at.fy) * ease;
+    off.set(at.x * half.w - at.fx * at.zoom, at.y * half.h - at.fy * at.zoom);
+    const px = (pointer.x * half.w - off.x) / Math.sqrt(at.zoom);
+    const py = (pointer.y * half.h - off.y - meta.focus[1] * at.zoom) / Math.sqrt(at.zoom);
+    target.set(THREE.MathUtils.clamp(px / Math.min(1.1, half.w * 0.9), -1, 1), THREE.MathUtils.clamp(py / 0.95, -1, 1));
     let tx = target.x, ty = target.y;
     if (now - lastInput > 4000) {            // nobody there: look around slowly
       tx = calm ? 0 : Math.sin(t * 0.43) * 0.5 + Math.sin(t * 0.91) * 0.16;
@@ -250,20 +263,27 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice' } =
     const ox = THREE.MathUtils.clamp(tx * 1.1, -half.w, half.w), oy = meta.focus[1] + ty * 0.7;
     orb.x = THREE.MathUtils.damp(orb.x, ox, 3.2, dt); orb.y = THREE.MathUtils.damp(orb.y, oy, 3.2, dt);
     light.value.set(orb.x * 1.15, orb.y, -0.3);
-    back.material.uniforms.uOrb.value.set(orb.x / half.h, orb.y / half.h);
+    back.material.uniforms.uOrb.value.set((orb.x * at.zoom + off.x) / half.h, (orb.y * at.zoom + off.y) / half.h);
+    back.material.uniforms.uZoom.value = at.zoom;
     glow.value.lerp(glowTo, 1 - Math.exp(-5 * dt)); iris.value.lerp(irisTo, 1 - Math.exp(-5 * dt));
     if (!calm) snow.material.uniforms.uTime.value += dt;
   }
 
-  let last = performance.now();
-  renderer.setAnimationLoop(() => {
+  let last = performance.now(), paused = false;
+  const draw = () => {
     const now = performance.now(); let dt = Math.min(0.1, (now - last) / 1000); last = now;
     for (; dt > 0; dt -= 1 / 60) step(Math.min(dt, 1 / 60), now);
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    camera.zoom = at.zoom;
+    camera.setViewOffset(w, h, -off.x / half.w * w / 2, off.y / half.h * h / 2, w, h);
     renderer.render(scene, camera);
-  });
+  };
+  renderer.setAnimationLoop(draw);
 
   return {
     setEyes(name) { const l = LOOKS[name]; if (l) { glowTo.set(l.glow); irisTo.set(l.iris); } },
+    setFrame(f) { want = { ...REST, ...f }; },
+    pause(on) { if (on === paused) return; paused = on; last = performance.now(); renderer.setAnimationLoop(on ? null : draw); },
     blink() { if (blinkT < 0) blinkT = 0; },
     dispose() {
       renderer.setAnimationLoop(null); ro.disconnect();

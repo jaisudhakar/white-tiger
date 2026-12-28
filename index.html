@@ -1,31 +1,109 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-eyes="ice">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#04070b">
 <title>White Tiger</title>
-<meta name="claude:search" content="An interactive portrait of a white tiger on a dark stage. Its head and eyes follow the cursor or finger while a coloured glow lights its fur. Buttons switch the eyes between ice, amber and violet.">
-<meta name="description" content="An interactive white tiger that watches your cursor.">
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<meta name="claude:search" content="An interactive landing page about white tigers. A photoreal white tiger stays behind the page, follows the cursor and moves as you scroll. Includes a cub colour calculator showing how the white coat is inherited, a short history from 1951, and how to help wild tigers.">
+<meta name="description" content="Why some tigers are white, where the last wild one was seen, and what helps the tigers that are. With a live white tiger that watches your cursor.">
+<link rel="icon" href="assets/face.webp" type="image/webp">
+<link rel="preload" href="assets/fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/tiger.webp" as="image">
+<link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<main class="stage" id="stage">
-  <h1 class="sr">White Tiger</h1>
-  <canvas id="tiger" role="img" aria-label="Portrait of a white tiger. Its head and eyes follow your cursor."></canvas>
-  <img class="fallback" id="fallback" src="assets/tiger.webp" alt="Portrait of a white tiger" hidden>
-  <div class="ui">
-    <p class="hint" id="hint">Move your cursor. The tiger is watching.</p>
-    <div class="eyes" role="group" aria-label="Eye colour">
-      <button type="button" data-eye="ice" aria-pressed="true"><i style="--c:#58bfff"></i>Ice</button>
-      <button type="button" data-eye="amber" aria-pressed="false"><i style="--c:#ffae35"></i>Amber</button>
-      <button type="button" data-eye="violet" aria-pressed="false"><i style="--c:#a884ff"></i>Violet</button>
+<a class="skip" href="#main">Skip to content</a>
+<div class="backdrop" id="backdrop">
+  <canvas id="tiger" role="img" aria-label="A white tiger whose head and eyes follow your cursor"></canvas>
+  <img id="fallback" src="assets/tiger.webp" alt="Portrait of a white tiger" hidden>
+</div>
+
+<header>
+  <a class="mark" href="#top">White Tiger</a>
+  <nav aria-label="Sections"><a href="#coat">The coat</a><a href="#history">History</a><a href="#help">How to help</a></nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" data-frame="hero">
+    <div class="copy">
+      <h1>The last known wild white tiger died in 1958</h1>
+      <p class="lead">The white tigers alive today were bred in captivity. Each one owes its coat to a single changed gene.</p>
+      <p class="actions"><a class="btn" href="#coat">See how it happens</a><a class="link" href="#help">How to help</a></p>
+      <div class="eyes" role="group" aria-label="Eye colour" id="eyes">
+        <button type="button" data-eye="ice" aria-pressed="true"><i style="--c:#58bfff"></i>Ice</button>
+        <button type="button" data-eye="amber" aria-pressed="false"><i style="--c:#ffae35"></i>Amber</button>
+        <button type="button" data-eye="violet" aria-pressed="false"><i style="--c:#a884ff"></i>Violet</button>
+      </div>
+      <p class="hint" id="hint">Move your cursor. The tiger is watching.</p>
     </div>
-  </div>
+  </section>
+
+  <section class="coat" id="coat" data-frame="coat">
+    <div class="copy">
+      <h2>A white cub needs the gene from both parents</h2>
+      <p>White tigers are not a separate species, and they are not albinos. They are Bengal tigers with one changed building block in a protein called SLC45A2. It switches off the orange and leaves the dark stripes.</p>
+      <p>Pick two parents and see what their cubs could look like.</p>
+      <div class="cross" id="cross">
+        <div class="parents">
+          <fieldset><legend>Mother</legend>
+            <label><input type="radio" name="mother" value="0"><span>Orange</span></label>
+            <label><input type="radio" name="mother" value="1" checked><span>Orange carrier</span></label>
+            <label><input type="radio" name="mother" value="2"><span>White</span></label>
+          </fieldset>
+          <fieldset><legend>Father</legend>
+            <label><input type="radio" name="father" value="0"><span>Orange</span></label>
+            <label><input type="radio" name="father" value="1" checked><span>Orange carrier</span></label>
+            <label><input type="radio" name="father" value="2"><span>White</span></label>
+          </fieldset>
+        </div>
+        <p class="odds" id="odds" aria-live="polite"></p>
+        <ul class="cubs" id="cubs" aria-label="The four equally likely cubs"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="gaze" id="gaze" data-frame="gaze">
+    <div class="copy">
+      <h2>The same gene crosses their eyes</h2>
+      <p>Missing pigment is why the eyes are pale blue. It also disturbs how the optic nerves connect to the brain, and many white tigers are cross-eyed as a result.</p>
+    </div>
+  </section>
+
+  <section class="history" id="history" data-frame="cover">
+    <figure><img src="assets/stripes.webp" width="1400" height="542" loading="lazy" alt="Close view of the dark stripes on a white tiger’s forehead"><figcaption>No two tigers share a pattern. The stripes are on the skin as well as the fur.</figcaption></figure>
+    <div class="wrap">
+      <h2>One captured cub started it all</h2>
+      <ol>
+        <li><b>1951</b><div><h3>Mohan is caught</h3><p>The Maharaja of Rewa captures a white cub in central India and names him Mohan. Many of today’s captive white tigers descend from him.</p></div></li>
+        <li><b>1958</b><div><h3>The last wild one</h3><p>The last known free-ranging white tiger is shot. From here on, the coat survives only in captivity.</p></div></li>
+        <li><b>2011</b><div><h3>Accredited zoos stop</h3><p>The US Association of Zoos and Aquariums tells its members to stop breeding for white coats, because it depends on inbreeding.</p></div></li>
+        <li><b>2013</b><div><h3>The gene is found</h3><p>Researchers in China trace the colour to a single change in SLC45A2, and confirm it in 130 unrelated tigers.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="help" id="help" data-frame="help">
+    <div class="copy">
+      <p class="figure"><strong>5,700</strong> tigers of any colour remain in the wild, by WWF’s estimate.</p>
+      <h2>Three things that help</h2>
+      <ul>
+        <li><h3>Skip the cub selfie</h3><p>Paying to hold or pose with a tiger cub funds the breeding that harms them.</p></li>
+        <li><h3>Choose accredited places</h3><p>Good zoos and sanctuaries don’t breed for coat colour. Ask before you buy a ticket.</p></li>
+        <li><h3>Back the wild ones</h3><p>Support groups that protect habitat and stop poaching.</p></li>
+      </ul>
+      <p class="actions"><a class="btn" href="https://www.worldwildlife.org/species/tiger/">Tigers at WWF</a><a class="link" href="#top">Back to the top</a></p>
+    </div>
+  </section>
 </main>
+
+<footer>
+  <div class="wrap">
+    <p>Sources: <a href="https://www.cell.com/current-biology/fulltext/S0960-9822(13)00495-8">The genetic basis of white tigers</a> (Current Biology, 2013), <a href="https://www.nationalgeographic.com/science/article/tiger-tiger-burning-bright-just-one-gene-to-make-it-white">National Geographic</a>, <a href="https://www.scientificamerican.com/article/tragedy-of-the-white-tiger1/">Scientific American</a>, <a href="https://www.worldwildlife.org/species/tiger/">WWF</a>.</p>
+    <p>The tiger on this page is an AI-generated portrait, not a real animal.</p>
+  </div>
+</footer>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
