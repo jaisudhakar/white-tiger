@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-mood="harvest">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>White Tiger Moon</title>
+<meta name="claude:search" content="A cinematic page about white tigers. A 3D white tiger follows the cursor in front of a giant moon, and scrolling dives into its eye. Then the history of white tigers told as phases of the moon, and how to help wild tigers.">
+<meta name="description" content="A white tiger under a giant moon. Move and it watches you. Scroll and you fall into its eye.">
+<link rel="icon" href="assets/face.webp" type="image/webp">
+<link rel="preload" href="assets/fonts/league-gothic-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/moon.webp" as="image">
+<link rel="stylesheet" href="moon.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<a class="skip" href="#years">Skip to the story</a>
+<main>
+  <section class="dive" id="top">
+    <div class="stage" id="stage">
+      <div class="far" id="far">
+        <h1 class="title" aria-label="White Tiger"><span aria-hidden="true">White</span><span aria-hidden="true">Tiger</span></h1>
+        <div class="moon" aria-hidden="true"></div>
+      </div>
+      <canvas id="tiger" role="img" aria-label="A white tiger in front of the moon. Its head and eyes follow your cursor."></canvas>
+      <img id="fallback" src="assets/tiger.webp" alt="Portrait of a white tiger" hidden>
+      <div class="floor" id="floor" aria-hidden="true"></div>
+      <div class="near" id="near">
+        <nav aria-label="Sections"><a href="#years">The years</a><a href="#help">How to help</a></nav>
+        <p class="note left">A Bengal tiger with one changed gene. The orange is gone and the stripes stay.</p>
+        <div class="moods" role="group" aria-label="Moon colour">
+          <button type="button" data-mood="harvest" aria-pressed="true"><i></i>Harvest</button>
+          <button type="button" data-mood="frost" aria-pressed="false"><i></i>Frost</button>
+          <button type="button" data-mood="eclipse" aria-pressed="false"><i></i>Eclipse</button>
+        </div>
+        <p class="note right">Move, and it watches you. Scroll, and you fall into its eye.</p>
+      </div>
+      <div class="dark" id="dark"><p>The last known wild one died in 1958.</p></div>
+    </div>
+  </section>
+
+  <section class="years" id="years">
+    <h2>The light went out slowly</h2>
+    <ol>
+      <li><div class="phase" style="--s:112%" aria-hidden="true"></div><b>1951</b><h3>A cub is caught</h3><p>The Maharaja of Rewa captures a white cub in central India and names him Mohan. Many of today’s captive white tigers descend from him.</p></li>
+      <li><div class="phase" style="--s:0%" aria-hidden="true"></div><b>1958</b><h3>The last wild one</h3><p>The last known free-ranging white tiger is shot. From here on, the coat survives only in captivity.</p></li>
+      <li><div class="phase" style="--s:22%" aria-hidden="true"></div><b>2011</b><h3>Accredited zoos stop</h3><p>The US Association of Zoos and Aquariums tells its members to stop breeding for white coats, because it depends on inbreeding.</p></li>
+      <li><div class="phase" style="--s:55%" aria-hidden="true"></div><b>2013</b><h3>The gene is found</h3><p>Researchers in China trace the colour to a single change in SLC45A2, and confirm it in 130 unrelated tigers.</p></li>
+    </ol>
+  </section>
+
+  <section class="coat" aria-labelledby="coat-title">
+    <img src="assets/stripes.webp" width="1400" height="542" loading="lazy" alt="Close view of the dark stripes on a white tiger’s forehead">
+    <h2 id="coat-title">No two tigers wear the same stripes</h2>
+  </section>
+
+  <section class="help" id="help">
+    <p class="count"><strong>5,700</strong>tigers of any colour remain in the wild, by WWF’s estimate.</p>
+    <ul>
+      <li><h3>Skip the cub selfie</h3><p>Paying to hold or pose with a tiger cub funds the breeding that harms them.</p></li>
+      <li><h3>Choose accredited places</h3><p>Good zoos and sanctuaries don’t breed for coat colour. Ask before you buy a ticket.</p></li>
+      <li><h3>Back the wild ones</h3><p>Support groups that protect habitat and stop poaching.</p></li>
+    </ul>
+    <p class="go"><a class="btn" href="https://www.worldwildlife.org/species/tiger/">Tigers at WWF</a><a href="#top">Back to the moon</a></p>
+  </section>
+</main>
+<footer>
+  <p>Sources: <a href="https://www.cell.com/current-biology/fulltext/S0960-9822(13)00495-8">The genetic basis of white tigers</a> (Current Biology, 2013), <a href="https://encyclopedia.pub/entry/32286">Captive white tigers</a> (Encyclopedia), <a href="https://assets.speakcdn.com/assets/2332/aza_white_paper_inbreeding_for_rare_alleles_18_jan_2012.pdf">AZA white paper on breeding for rare coats</a>, <a href="https://www.scientificamerican.com/article/tragedy-of-the-white-tiger1/">Scientific American</a>, <a href="https://www.worldwildlife.org/species/tiger/">WWF</a>. The tiger is an AI-generated portrait, not a real animal.</p>
+</footer>
+<script type="module" src="js/moon.js"></script>
+</body>
+</html>

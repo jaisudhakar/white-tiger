@@ -2,12 +2,18 @@
 //   const tiger = await createTiger(canvas, { assets: 'assets/' });
 //   tiger.setEyes('ice' | 'amber' | 'violet');  tiger.blink();  tiger.dispose();
 //   tiger.setFrame({ x, y, zoom, focus });  puts the head's `focus` point at x, y (-1..1 of the canvas)
+//     also: eye 1 aims at the right-hand eye instead of `focus`, hold 0..1 stills the head, open 0..1 widens the pupil
+//   moon: true draws no backdrop of its own (the canvas is see-through) and lights the outline from straight behind
 import * as THREE from 'three';
 
 const LOOKS = {
   ice:    { iris: '#4f9fd0', glow: '#1f9dff', fill: '#3f74c8' },
   amber:  { iris: '#d98a1f', glow: '#ff7a14', fill: '#3f74c8' },
   violet: { iris: '#8a70d8', glow: '#7a4dff', fill: '#c0486a' },
+  // for the moon page: pale blue eyes, light from the moon behind
+  harvest: { iris: '#5aa3cc', glow: '#ff8a1e', fill: '#ff8a1e' },
+  frost:   { iris: '#4f9fd0', glow: '#8fc4ff', fill: '#8fc4ff' },
+  eclipse: { iris: '#b9a06a', glow: '#ff3a1c', fill: '#ff3a1c' },
 };
 // Quality steps: canvas pixels per CSS pixel, and the share of fur strands. The tiger steps down by itself when frames run late.
 const STRANDS = 20000;
@@ -31,7 +37,7 @@ vec3 pose(vec3 p,mat3 R,float head){
 
 // Shared by skin and strands: a neutral key, and the two coloured lights behind the head.
 const lightGLSL = /* glsl */`
-uniform vec3 uGlow, uLight, uFill;           // uLight: the glow's position in world space
+uniform float uMoon; uniform vec3 uGlow, uLight, uFill;           // uLight: the glow's position in world space
 vec3 shade(vec3 col,vec3 F,vec3 N,vec3 V,vec3 P,float l0,float restY,vec2 open){
   float key=max(dot(F,normalize(vec3(-.25,.55,1.))),0.);
   vec3 lit=col*(.10+1.02*pow(key,1.7));
@@ -43,6 +49,7 @@ vec3 shade(vec3 col,vec3 F,vec3 N,vec3 V,vec3 P,float l0,float restY,vec2 open){
   lit+=uGlow*smoothstep(-.25,.85,dot(F,L))*(rim*2.6+.05)*1.7/(1.+dist*dist*.9)*strand;
   vec3 K=normalize(vec3(uLight.x>0.?-1.:1.,.1,-.25));
   lit+=uFill*smoothstep(-.1,.85,dot(F,K))*rim*1.5*strand*smoothstep(0.,.35,abs(uLight.x));
+  lit+=uGlow*rim*uMoon*strand*smoothstep(-.75,.25,N.y);
   return lit*smoothstep(0.,.34,restY);
 }`;
 
@@ -118,8 +125,8 @@ vec3 eyeball(vec2 uv, vec4 e, float inner){
   c*=smoothstep(uPupil-.035,uPupil+.035,r); // pupil
   c*=1.-.93*smoothstep(-.55,.05,q.y-brow(q,inner));       // shade from the upper lid
   vec2 h=q-vec2(-.20,.12)-g*.25;            // catchlights sit on the cornea
-  c+=vec3(.95,.98,1.)*smoothstep(.13,.06,length(h*vec2(1.,1.35)))*.8;
-  c+=mix(vec3(1.),uGlow,.6)*.18*smoothstep(.10,.03,length(q-vec2(.34,-.30)-g*.25));
+  c+=vec3(.95,.98,1.)*smoothstep(.13,.06,length(h*vec2(1.,1.35)))*.8*(1.-smoothstep(.4,.6,uPupil));
+  c+=mix(vec3(1.),uGlow,.6)*.18*smoothstep(.10,.03,length(q-vec2(.34,-.30)-g*.25))*(1.-smoothstep(.36,.5,uPupil));
   return c;
 }
 
@@ -188,13 +195,13 @@ void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(mix(uGlow,vec3
 
 const linear = hex => new THREE.Color(hex);   // three stores colours in linear space
 
-export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', frame = {} } = {}) {
+export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', frame = {}, moon = false } = {}) {
   // Browsers without a usable graphics card draw on the processor: start those at the lightest settings.
   const probe = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
   const fast = !!probe; probe?.getExtension('WEBGL_lose_context')?.loseContext();
   const small = matchMedia('(max-width: 800px)').matches;
   let level = fast ? (small ? 1 : 0) : LEVELS.length - 1;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: fast, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: fast, alpha: moon, powerPreference: 'high-performance' });
   const loader = new THREE.TextureLoader();
   const [map, side, mask, meta] = await Promise.all([
     loader.loadAsync(assets + 'tiger.webp'),
@@ -218,11 +225,11 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     uniforms: { uRes: { value: new THREE.Vector2(1, 1) }, uOrb: { value: new THREE.Vector2() }, uZoom: { value: 1 }, uGlow: glow },
   }));
   back.frustumCulled = false; back.renderOrder = -2;
-  scene.add(back);
+  if (!moon) scene.add(back);
 
   const shared = {
     uMap: { value: map }, uSide: { value: side }, uPivot: { value: new THREE.Vector3(...meta.pivot) }, uTurn: { value: new THREE.Vector3() },
-    uBreath: { value: 0 }, uGlow: glow, uLight: light, uFill: fill,
+    uBreath: { value: 0 }, uGlow: glow, uLight: light, uFill: fill, uMoon: { value: moon ? 2.4 : 0 },
   };
   const tigerMat = new THREE.ShaderMaterial({
     vertexShader: tigerVert, fragmentShader: tigerFrag, transparent: true, defines: level === LEVELS.length - 1 ? { LITE: 1 } : {},
@@ -244,7 +251,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   [mesh, fur, whiskers].forEach((o, i) => { o.frustumCulled = false; o.renderOrder = i; scene.add(o); });
 
   const snow = makeSnow(glow, light);
-  scene.add(snow);
+  if (!moon) scene.add(snow);
 
   const born = performance.now();
   const moving = () => Math.abs(want.x - at.x) + Math.abs(want.y - at.y) + Math.abs(want.zoom - at.zoom) > 0.01;
@@ -252,9 +259,10 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   // --- input: a target in head space, -1..1 on both axes ---
   const target = new THREE.Vector2(), gaze = new THREE.Vector2(), head = new THREE.Vector2(), vel = new THREE.Vector2();
   const pointer = new THREE.Vector2();       // -1..1 across the canvas
-  const REST = { x: 0, y: 0, zoom: 1, focus: [0, 0] };
+  const REST = { x: 0, y: 0, zoom: 1, focus: [0, 0], eye: 0, hold: 0, open: 0, speed: 3.4 };
   let want = { ...REST, ...frame };
-  const at = { x: want.x, y: want.y, zoom: want.zoom, fx: want.focus[0], fy: want.focus[1] };
+  const at = { x: want.x, y: want.y, zoom: want.zoom, fx: want.focus[0], fy: want.focus[1], hold: want.hold, open: want.open };
+  const eyeSpot = surfacePoint(skin, meta.eyes[1][0] * 2 - 1, meta.eyes[1][1] * 2 - 1);
   const off = new THREE.Vector2();
   const orb = new THREE.Vector2(0.55, 0.1);
   let lastInput = -Infinity, half = { w: 1, h: 1 }, blinkAt = 2.5, blinkT = -1, breathT = 0;
@@ -268,7 +276,11 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   window.addEventListener('pointerdown', onMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', onLeave);
 
+  let stale = true;                          // the canvas was wiped: draw even when holding still
+  const redraw = () => { stale = true; };
+  canvas.addEventListener('webglcontextrestored', redraw);
   function resize() {
+    stale = true;
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
     const { ratio, fur: share } = LEVELS[level];
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
@@ -290,9 +302,12 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     const t = now / 1000, calm = reduced.matches;
 
     // Glide to the requested framing by shifting the lens, so the head is never seen from an odd angle.
-    const ease = calm ? 1 : 1 - Math.exp(-3.4 * dt);
-    at.x += (want.x - at.x) * ease; at.y += (want.y - at.y) * ease; at.zoom += (want.zoom - at.zoom) * ease;
-    at.fx += (want.focus[0] - at.fx) * ease; at.fy += (want.focus[1] - at.fy) * ease;
+    const ease = calm ? 1 : 1 - Math.exp(-want.speed * dt);
+    at.x += (want.x - at.x) * ease; at.y += (want.y - at.y) * ease; at.zoom *= (want.zoom / at.zoom) ** ease;
+    at.hold += (want.hold - at.hold) * ease; at.open += (want.open - at.open) * ease;
+    const near = camera.position.z / (camera.position.z - eyeSpot.z);      // the eye is closer than the middle of the head
+    const fx = THREE.MathUtils.lerp(want.focus[0], eyeSpot.x * near, want.eye), fy = THREE.MathUtils.lerp(want.focus[1], eyeSpot.y * near, want.eye);
+    at.fx += (fx - at.fx) * ease; at.fy += (fy - at.fy) * ease;
     off.set(at.x * half.w - at.fx * at.zoom, at.y * half.h - at.fy * at.zoom);
     const px = (pointer.x * half.w - off.x) / Math.sqrt(at.zoom);
     const py = (pointer.y * half.h - off.y - meta.focus[1] * at.zoom) / Math.sqrt(at.zoom);
@@ -302,6 +317,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
       tx = calm ? 0 : Math.sin(t * 0.43) * 0.5 + Math.sin(t * 0.91) * 0.16;
       ty = calm ? 0 : Math.sin(t * 0.31 + 1) * 0.28;
     }
+    tx *= 1 - at.hold; ty *= 1 - at.hold;
     // Eyes snap to the target, the heavy head follows on a damped spring.
     gaze.x = THREE.MathUtils.damp(gaze.x, tx, 11, dt); gaze.y = THREE.MathUtils.damp(gaze.y, ty, 11, dt);
     const k = 26, c = 9.2;
@@ -314,10 +330,11 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     u.uGaze.value.set(
       THREE.MathUtils.clamp(gaze.x * 0.55 + (gaze.x - head.x) * 0.9, -1, 1),
       THREE.MathUtils.clamp(gaze.y * 0.55 + (gaze.y - head.y) * 0.9, -1, 1));
-    breathT += dt; u.uBreath.value = calm ? 0 : Math.sin(breathT * 1.5);
-    u.uPupil.value = 0.34 + (calm ? 0 : Math.sin(t * 0.7) * 0.015) - Math.min(0.05, vel.length() * 0.03);
+    u.uMoon.value = moon ? 2.4 * (1 - 0.75 * at.hold) : 0;
+    breathT += dt; u.uBreath.value = calm ? 0 : Math.sin(breathT * 1.5) * (1 - at.hold);
+    u.uPupil.value = 0.34 + (calm ? 0 : Math.sin(t * 0.7) * 0.015) - Math.min(0.05, vel.length() * 0.03) + at.open * 0.55;
 
-    if (!calm && blinkT < 0 && t > blinkAt) blinkT = 0;
+    if (!calm && blinkT < 0 && t > blinkAt && at.hold < 0.2) blinkT = 0;
     if (blinkT >= 0) {
       blinkT += dt;
       const p = blinkT / 0.34;
@@ -349,14 +366,14 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
   const draw = () => {
     const now = performance.now(); watch(now);
     const quiet = now - lastInput > 4000 && blinkT < 0;
-    if (now - last < (quiet ? 30 : 14)) return;                // 30 a second when nobody is moving, never above ~60
-    if (level === LEVELS.length - 1 && now - lastInput > 2500 && now - born > 4000 && !moving()) return;   // slow machine: hold still
+    if (!stale && now - last < (quiet ? 30 : 14)) return;                // 30 a second when nobody is moving, never above ~60
+    if (!stale && level === LEVELS.length - 1 && now - lastInput > 2500 && now - born > 4000 && !moving()) return;   // slow machine: hold still
     let dt = Math.min(0.1, (now - last) / 1000); last = now;
     for (; dt > 0; dt -= 1 / 60) step(Math.min(dt, 1 / 60), now);
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
     camera.zoom = at.zoom;
     camera.setViewOffset(w, h, -off.x / half.w * w / 2, off.y / half.h * h / 2, w, h);
-    renderer.render(scene, camera);
+    renderer.render(scene, camera); stale = false;
   };
   renderer.setAnimationLoop(draw);
 
@@ -366,7 +383,7 @@ export async function createTiger(canvas, { assets = 'assets/', eyes = 'ice', fr
     pause(on) { if (on === paused) return; paused = on; last = tick = performance.now(); seen = slow = 0; renderer.setAnimationLoop(on ? null : draw); },
     blink() { if (blinkT < 0) blinkT = 0; },
     dispose() {
-      renderer.setAnimationLoop(null); ro.disconnect();
+      renderer.setAnimationLoop(null); ro.disconnect(); canvas.removeEventListener('webglcontextrestored', redraw);
       window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerdown', onMove);
       document.documentElement.removeEventListener('pointerleave', onLeave);
       for (const o of [back, mesh, fur, whiskers, snow]) { o.geometry.dispose(); o.material.dispose(); }
@@ -403,6 +420,12 @@ function pixels(image) {
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(image, 0, 0, n, n);
   const d = x.getImageData(0, 0, n, n).data;
   return (u, v, o) => (d[(Math.min(n - 1, Math.max(0, Math.floor((1 - v) * n))) * n + Math.min(n - 1, Math.max(0, Math.floor(u * n)))) * 4 + o] / 255) ** 2.2;
+}
+
+function surfacePoint(skin, x, y) {
+  const P = skin.attributes.position.array; let best = 0, far = 1e9;
+  for (let i = 0; i < P.length; i += 3) { if (P[i + 2] < 0.2) continue; const q = (P[i] - x) ** 2 + (P[i + 1] - y) ** 2; if (q < far) { far = q; best = P[i + 2]; } }
+  return new THREE.Vector3(x, y, best);
 }
 
 function random(seed) { return () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; }; }

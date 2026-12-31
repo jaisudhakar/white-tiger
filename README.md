@@ -7,6 +7,8 @@ calculator, a short history and ways to help, with sources in the footer.
 - `index.html`, `style.css`: the page. All copy is in the HTML.
 - `js/main.js`: the calculator, and `FRAMES`, which sets where the tiger stands in each section (desktop, phone).
 - `js/tiger.js`: the tiger itself, reusable on its own.
+- `moon.html`, `moon.css`, `js/moon.js`: a second, separate page. The same tiger in front of a giant moon; scrolling dives
+  into its eye. `tools/build_moon.py` draws the moon.
 
 No build step. Serve the folder with any static server and open it (ES modules do not load from `file://`):
 
@@ -40,4 +42,4 @@ degrees each way; it has no back.
 To rebuild `assets/` from `source/`: `python3 tools/build_assets.py source/portrait.png assets`, then
 `python3 tools/build_head.py source assets`.
 
-three.js r180 (MIT) is vendored in `vendor/`. Barlow and Barlow Condensed (OFL) are in `assets/fonts/`.
+three.js r180 (MIT) is vendored in `vendor/`. Barlow, Barlow Condensed and League Gothic (OFL) are in `assets/fonts/`.
